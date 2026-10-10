@@ -26,10 +26,10 @@ Response `200`:
 ```json
 { "token": "eyJhbGciOi...", "expiresIn": 3600 }
 ```
-Errors: `400 VALIDATION_ERROR`, `401 UNAUTHORIZED` (same message whether the email or the password is wrong), `403 ACCOUNT_SUSPENDED`, `429 RATE_LIMITED`
+Errors: `400 VALIDATION_ERROR`, `401 UNAUTHORIZED` (same message whether the email or the password is wrong), `403 ACCOUNT_SUSPENDED`. *Planned:* `429 RATE_LIMITED`, once the API gateway is built.
 
-## POST /auth/logout
-**Auth required:** yes. Invalidates the current token.
+## POST /auth/logout — NOT AVAILABLE YET
+**Auth required:** yes. Will invalidate the current token. *Planned for Sprint 2.*
 
 Response `204` (no body). Errors: `401 UNAUTHORIZED`
 
