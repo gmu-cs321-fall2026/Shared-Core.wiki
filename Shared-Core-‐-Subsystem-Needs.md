@@ -1,107 +1,79 @@
-# Shared Core diagrams
+# What each subsystem needs from Shared Core
 
-Three diagrams that explain how Shared Core fits into Mason CareerLaunch.
+> Every team builds on Shared Core. This page lists what we provide, which teams use it, and when it's ready.
+> **Teams: if your row is wrong or missing something, tell Shared Core.**
+>
+> Status: ✅ available now · 🟡 planned
 
-## 1. Architecture: where Shared Core sits
+## Shared Core services
 
-Every request from the website goes through the **API gateway**. Each subsystem checks the user's token with **Shared Core's auth service**. Only Shared Core reads and writes the shared user tables.
+| Service | How to use it | Status |
+|---|---|---|
+| **Log in** | `POST /auth/login` → returns a token | ✅ Available |
+| **Check a token** | `GET /auth/validate` with `Authorization: Bearer <token>` → returns `userId`, `roles`, `status` | ✅ Available |
+| **Register** | `POST /auth/register` | 🟡 Sprint 1 (in progress) |
+| **Log out** | `POST /auth/logout` | 🟡 Sprint 2 |
+| **Roles (RBAC)** | `roles` comes back from `/auth/validate`; a shared role-check helper is planned | ✅ Roles returned · 🟡 helper in Sprint 2 |
+| **Get a user's profile** | `GET /users/{id}` | 🟡 Sprint 2 |
+| **Update a profile** | `PUT /users/{id}` | 🟡 Sprint 2 |
+| **Search users** | `GET /users/search?role=...&major=...` | 🟡 Sprint 2 |
+| **API gateway** | One entry point that routes requests to each team | 🟡 Sprint 3 |
+| **Conventions** | Error format, pagination, logging — see the *Shared Core – Conventions* page | ✅ Available |
+| **Shared data model** | `users`, `profiles`, `notifications` tables | ✅ v1 |
+| **Integration environment** | One `docker-compose` file running all 8 services | 🟡 Sprint 5 |
 
-```mermaid
-flowchart TB
-    WEB["Website (frontend)"] --> GW["API gateway<br/>(Shared Core, Sprint 3)"]
+## Which team needs what
 
-    GW --> S2["2 · Application Tracker"]
-    GW --> S3["3 · Events & Resources"]
-    GW --> S4["4 · Mentor Matching"]
-    GW --> S5["5 · Community Forum"]
-    GW --> S6["6 · Notifications"]
-    GW --> S7["7 · Admin & Analytics"]
-    GW --> S8["8 · Mock Interview"]
+| Team | Check token | Roles | Get profile | Search users | Change users | Profile extension |
+|---|:-:|:-:|:-:|:-:|:-:|:-:|
+| 2 · Application Tracker | ✓ | | ✓ | | | ✓ `tracker` |
+| 3 · Events & Resources | ✓ | ✓ | | | | |
+| 4 · Mentor Matching | ✓ | ✓ | ✓ | ✓ | | ✓ `mentor_matching` |
+| 5 · Community Forum | ✓ | ✓ | ✓ | | | |
+| 6 · Notifications | ✓ | | ✓ | | | |
+| 7 · Admin & Analytics | ✓ | ✓ | ✓ | ✓ | ✓ | |
+| 8 · Mock Interview | ✓ | | ✓ | | | |
+| Quality & Integration | Tests all of the above | | | | | |
 
-    subgraph CORE["Shared Core service"]
-        AUTH["Auth<br/>login · validate · register"]
-        USERS["Users<br/>profiles · search"]
-    end
+**Every team** also uses: the API gateway, the shared error format, the pagination format, and a slot in the Sprint 5 integration environment.
 
-    GW --> AUTH
-    GW --> USERS
-    S2 & S3 & S4 & S5 & S6 & S7 & S8 -. "check token<br/>GET /auth/validate" .-> AUTH
+## Notes for each team
 
-    AUTH --> DB[("PostgreSQL<br/>users · profiles · notifications")]
-    USERS --> DB
-```
+**2 · Application Tracker**
+- Store only `user_id` in your tables; get names and majors from `GET /users/{id}`.
+- Extra profile fields (e.g. target roles) go in your own `tracker` section of `profiles.extensions`. Tell us the field names.
 
-## 2. Login and token check: what happens step by step
+**3 · Events & Resources**
+- Use `roles` from `/auth/validate` to allow only `staff` and `admin` to create events.
+- ⚠️ Your endpoint `GET /users/{userId}/events/registered` uses our `/users` path. Could it be renamed to `/events/registered/{userId}`? Otherwise the gateway can't tell whose it is.
 
-Example: Jane logs in, then writes a forum post. Login happens **once**; the token check happens on **every** request after that.
+**4 · Mentor Matching**
+- `GET /users/search?role=mentor` finds mentors. Industry filters will read your `mentor_matching` section of `profiles.extensions`.
+- Tell us your extension field names (e.g. `industries`, `guidance_areas`) so we can index them for fast search.
 
-```mermaid
-sequenceDiagram
-    actor Jane as Jane (student)
-    participant Web as Website
-    participant GW as API gateway
-    participant Core as Shared Core
-    participant DB as PostgreSQL
-    participant Forum as Forum service
+**5 · Community Forum**
+- `GET /users/{id}` gives post authors' names. Use `roles` to allow `staff` to pin and moderate.
 
-    Jane->>Web: Types email and password
-    Web->>GW: POST /auth/login
-    GW->>Core: POST /auth/login
-    Core->>DB: Find user where email and password hash match
-    DB-->>Core: id, roles, status
-    Core-->>Web: token (JWT), expires in 1 hour
-    Note over Web: Saves the token
+**6 · Notifications**
+- `GET /users/{id}` gives each user's email address.
+- Shared Core defines the `notifications` table; your team creates the rows and owns `POST /notifications/dispatch`. The gateway will route it to you.
 
-    Jane->>Web: Writes a forum post
-    Web->>GW: POST /posts + token
-    GW->>Forum: POST /posts + token
-    Forum->>Core: GET /auth/validate + token
-    Core->>Core: Check signature and expiry
-    Core->>DB: Get current roles and status
-    Core-->>Forum: userId, roles = student, status = active
-    Forum-->>Web: Post saved under Jane's userId
-```
+**7 · Admin & Analytics**
+- You need to change roles and suspend accounts. ❓ Open question: does your `PUT /admin/users/{id}` call a Shared Core endpoint, or should Shared Core provide an admin-only endpoint for this? Let's decide together.
+- A suspended user is blocked immediately: `/auth/validate` returns `403 ACCOUNT_SUSPENDED`.
 
-If the password is wrong, login returns **401**. If the token is fake, changed, or expired, validate returns **401**. If the account is suspended, both return **403**.
+**8 · Mock Interview**
+- `GET /users/{id}` for practice partners' names.
 
-## 3. Shared data model (v1)
+**Quality & Integration**
+- Test users are loaded automatically by `docker compose up -d` in the Shared Core repo (password for all: `ChangeMe123!`).
+- `tests/auth-test.sh` in the Shared Core repo checks login and validation.
 
-The tables Shared Core owns. Other teams' tables store a `user_id` that points to `users.id`; they never copy names or emails.
+## How to check who is making a request (all teams)
 
-```mermaid
-erDiagram
-    USERS ||--|| PROFILES : "has one"
-    USERS ||--o{ NOTIFICATIONS : receives
-    USERS ||--o{ OTHER_TEAMS_TABLES : "referenced by user_id"
+1. The website sends the user's token in the header: `Authorization: Bearer <token>`
+2. Your service calls `GET /auth/validate` with the same header
+3. You get back `{"userId": "...", "roles": ["student"], "status": "active"}`
+4. `401` = not logged in → reject. `403` = suspended → reject.
 
-    USERS {
-        uuid id PK
-        string email "unique, used to log in"
-        string password_hash "bcrypt, never returned"
-        text_array roles "student, mentor, staff, admin"
-        string status "active or suspended"
-        timestamp created_at
-    }
-    PROFILES {
-        uuid user_id PK "also FK to users.id"
-        string full_name
-        int grad_year
-        string major
-        string employer "mentors"
-        string job_title "mentors"
-        jsonb extensions "one section per team"
-    }
-    NOTIFICATIONS {
-        uuid id PK
-        uuid user_id FK
-        string type
-        string message
-        boolean is_read
-        timestamp created_at
-    }
-    OTHER_TEAMS_TABLES {
-        uuid user_id FK "e.g. applications, posts, connections"
-    }
-```
-
-Source of truth for the tables: `db/migrations/` in the Shared Core repo. After Sprint 2, any change requires written notice to all teams.
+Full details: see the *Shared Core – Auth API* page.
